@@ -1,0 +1,167 @@
+# VetMyApp scan starter. Copyright (c) Oryon9 Holdings LLC. All rights reserved: use only with a VetMyApp account
+# (see LICENSE). A project's .github/workflows/vetmyapp.yml calls this file at a commit. It runs in that repository's
+# GitHub, on its own Actions minutes, on GitHub's own runner, and:
+#   1. shows VetMyApp GitHub's signed token for this run and gets one copy of VetMyApp's scan engine, for this run
+#      only, from the fixed VetMyApp address below (no caller can change it);
+#   2. checks that copy is exactly the engine this commit names (its SHA-256, below): nothing else can run here;
+#   3. checks out the code (read-only, no GitHub token kept) and runs the engine;
+#   4. sends VetMyApp only what was found: rule names, file paths, line numbers and package versions. Never the
+#      code, never a key's value. GitHub's signed token, bound to that exact report, proves where it ran.
+# Which checks run is VetMyApp's server's answer for the project, never the caller's.
+name: VetMyApp scan
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: The project's id in VetMyApp (the Connect page writes it; not a secret)
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  scan:
+    name: VetMyApp scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write # GitHub's signed token: VetMyApp's proof that this scan ran here
+    steps:
+      - name: Get VetMyApp's scan engine for this run (checked against its SHA-256)
+        id: engine
+        env:
+          VETMYAPP_PROJECT: ${{ inputs.project }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vetmyapp"
+          cat > "$RUNNER_TEMP/vetmyapp/check.cjs" <<'VETMYAPP_CHECK'
+          'use strict';
+          // VetMyApp's check of the engine copy it was sent: the answer's form, the copy line, and the SHA-256 of the engine
+          // without that line and without the copy's mark, against the digest this file names for that level. Nothing else
+          // can run here.
+          const fs = require('fs');
+          const path = require('path');
+          const crypto = require('crypto');
+          const DIR = path.join(process.env.RUNNER_TEMP, 'vetmyapp');
+          const ENGINE = path.join(DIR, 'engine.sh');
+          const PINNED = { audit: '057729869834188ac0dff904dc8a19a8983346e42e8a11c17d9f7ac3e90f1a9b', baseline: '345b811794400583579f299b2bd6223695b8820a85ccbaa58d9aa2d042824c33' };
+          const COPY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+          const stop = (why) => { console.log('::error::' + why); process.exit(1); };
+          const canonical = (text) => text.split('\n').filter((l, i) => i !== 1).map((l) => (l[0] === '#' ? l.replace(/[ \t]+$/, '') : l)).join('\n');
+          const check = (level, copy, text) => {
+            if (!Object.prototype.hasOwnProperty.call(PINNED, level)) stop("VetMyApp's answer names no check this starter knows.");
+            if (typeof copy !== 'string' || !COPY.test(copy)) stop("VetMyApp's answer has no copy id.");
+            if (typeof text !== 'string' || text.length > 2097152 || text.indexOf('\r') >= 0) stop("VetMyApp's answer has no engine this starter can check.");
+            if (text.split('\n')[1] !== '# VetMyApp copy ' + copy) stop('The engine is not the copy VetMyApp named for this run.');
+            const digest = crypto.createHash('sha256').update(canonical(text), 'utf8').digest('hex');
+            if (digest !== PINNED[level]) stop('The engine VetMyApp sent is not the one this starter names (SHA-256 ' + digest + '), so it was not run.');
+          };
+          if (process.argv[2] === 'take') {
+            let a = null;
+            try { a = JSON.parse(fs.readFileSync(path.join(DIR, 'engine.json'), 'utf8')); } catch (e) { a = null; }
+            fs.rmSync(path.join(DIR, 'engine.json'), { force: true });
+            if (!a || typeof a !== 'object' || Array.isArray(a)) stop("VetMyApp's answer could not be read.");
+            if (a.level === 'skip') {
+              console.log('VetMyApp checks only the branch this project names, and this run is on another one: nothing is checked.');
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, 'level=skip\n');
+            } else {
+              check(a.level, a.copy, a.engine);
+              fs.writeFileSync(ENGINE, a.engine, { mode: 0o600 });
+              console.log(a.level === 'audit' ? 'VetMyApp says this project has the System Audit: all of its checks run.' : 'VetMyApp says this project has the Baseline Scan.');
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, 'level=' + a.level + '\ncopy=' + a.copy + '\n');
+            }
+          } else if (process.argv[2] === 'again') {
+            let text = null;
+            try { text = fs.readFileSync(ENGINE, 'utf8'); } catch (e) { text = null; }
+            check(process.env.VETMYAPP_LEVEL, process.env.VETMYAPP_COPY, text);
+          } else {
+            stop('Unknown step.');
+          }
+          VETMYAPP_CHECK
+          id_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          if ! [[ "$VETMYAPP_PROJECT" =~ $id_re ]]; then
+            echo "::error::The project input must be the project's id, as VetMyApp's Connect page writes it."
+            exit 1
+          fi
+          github_token() {
+            local req
+            req="$(mktemp)"
+            printf 'Authorization: bearer %s\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" > "$req"
+            curl -sS --fail --max-time 30 -H @"$req" "${ACTIONS_ID_TOKEN_REQUEST_URL:-}&audience=$1" \
+              | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{try{const v=JSON.parse(s).value;if(typeof v==="string"&&/^[A-Za-z0-9._-]+$/.test(v))process.stdout.write(v)}catch(e){}})' || true
+            rm -f "$req"
+          }
+          proof="$(github_token 'vetmyapp%3Ailsnqzaonwikhdvwyyhh.supabase.co%3Aengine')"
+          if [ -z "$proof" ]; then
+            echo "::error::GitHub's signed token could not be had for this run, and VetMyApp needs it: keep 'id-token: write' in the scan file's job, as VetMyApp's Connect page writes it."
+            exit 1
+          fi
+          echo "::add-mask::$proof"
+          umask 077
+          header="$(mktemp)"
+          trap 'rm -f "$header"' EXIT
+          printf 'X-VetMyApp-Project: %s\n' "$VETMYAPP_PROJECT" > "$header"
+          printf 'X-VetMyApp-Proof: %s\n' "$proof" >> "$header"
+          if ! curl -sS --fail --max-time 60 --retry 2 --retry-delay 5 -d '' -H @"$header" \
+            -o "$RUNNER_TEMP/vetmyapp/engine.json" 'https://ilsnqzaonwikhdvwyyhh.supabase.co/functions/v1/ingest/engine'; then
+            echo "::error::VetMyApp did not send its scan engine for this run. Open the project in VetMyApp to see why."
+            exit 1
+          fi
+          node "$RUNNER_TEMP/vetmyapp/check.cjs" take
+
+      - name: Check out the code (the whole history, for leaked keys)
+        if: steps.engine.outputs.level != 'skip'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run VetMyApp's scan engine (the copy checked above)
+        if: steps.engine.outputs.level != 'skip'
+        env:
+          VETMYAPP_LEVEL: ${{ steps.engine.outputs.level }}
+          VETMYAPP_COPY: ${{ steps.engine.outputs.copy }}
+        run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP/vetmyapp/check.cjs" again
+          bash "$RUNNER_TEMP/vetmyapp/engine.sh"
+
+      - name: Send the findings to VetMyApp, with GitHub's proof that this scan ran here
+        if: steps.engine.outputs.level != 'skip'
+        env:
+          VETMYAPP_PROJECT: ${{ inputs.project }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/vetmyapp/out/report.json"
+          body_sha="$(sha256sum < "$report" | cut -d" " -f1)"
+          id_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          if ! [[ "$VETMYAPP_PROJECT" =~ $id_re ]]; then
+            echo "::error::The project input must be the project's id, as VetMyApp's Connect page writes it."
+            exit 1
+          fi
+          github_token() {
+            local req
+            req="$(mktemp)"
+            printf 'Authorization: bearer %s\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" > "$req"
+            curl -sS --fail --max-time 30 -H @"$req" "${ACTIONS_ID_TOKEN_REQUEST_URL:-}&audience=$1" \
+              | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{try{const v=JSON.parse(s).value;if(typeof v==="string"&&/^[A-Za-z0-9._-]+$/.test(v))process.stdout.write(v)}catch(e){}})' || true
+            rm -f "$req"
+          }
+          proof="$(github_token "vetmyapp%3Ailsnqzaonwikhdvwyyhh.supabase.co%3Ascan%3A$body_sha")"
+          if [ -z "$proof" ]; then
+            echo "::error::GitHub's signed token could not be had for this run, and VetMyApp needs it: keep 'id-token: write' in the scan file's job, as VetMyApp's Connect page writes it."
+            exit 1
+          fi
+          echo "::add-mask::$proof"
+          umask 077
+          header="$(mktemp)"
+          trap 'rm -f "$header"' EXIT
+          printf 'X-VetMyApp-Project: %s\n' "$VETMYAPP_PROJECT" > "$header"
+          printf 'X-VetMyApp-Proof: %s\n' "$proof" >> "$header"
+          curl -sS --fail-with-body --max-time 60 --retry 2 --retry-delay 15 \
+            -H @"$header" -H "Content-Type: application/json" \
+            --data-binary @"$report" 'https://ilsnqzaonwikhdvwyyhh.supabase.co/functions/v1/ingest'
+          echo
+          echo "Sent. The report is in VetMyApp."

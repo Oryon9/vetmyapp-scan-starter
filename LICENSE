@@ -1,0 +1,30 @@
+VetMyApp scan starter
+Copyright (c) 2026 Oryon9 Holdings LLC, McKinney, Texas. All rights reserved.
+
+This software is proprietary. It is not open source, and no license to it is granted except as written here.
+
+1. Use. You may use this software only by calling .github/workflows/starter.yml, unchanged and at a commit of this
+   repository, from a GitHub Actions workflow in a repository that is connected to a VetMyApp account
+   (https://vetmyapp.com), as VetMyApp's Connect page writes that call, and only under VetMyApp's Terms
+   (https://vetmyapp.com/terms).
+
+2. Restrictions. You may not copy, modify, publish, distribute, sublicense, sell or rent this software or any part of
+   it, or use it, any part of it, or anything it receives from VetMyApp, for any other purpose, including to build,
+   train or improve another product or service. Seeing and forking this repository on GitHub is allowed only to the
+   extent GitHub's Terms of Service require for public repositories; that gives no other right.
+
+3. The scan. The scan this software receives from VetMyApp for each run is VetMyApp's confidential property. It is
+   provided for that run only and may not be kept, copied, shared or examined to rebuild it. Each copy is marked to
+   the account it was issued to.
+
+4. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING THE
+   WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. A scan that finds nothing is
+   not a guarantee that nothing is wrong. IN NO EVENT SHALL ORYON9 HOLDINGS LLC BE LIABLE FOR ANY CLAIM, DAMAGES OR
+   OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE, EXCEPT AS VETMYAPP'S TERMS PROVIDE.
+
+5. Ending. This license ends automatically when your use stops meeting section 1 or breaks section 2 or 3.
+
+6. Law. This license is governed by the laws of the State of Texas. The state and federal courts in Collin County,
+   Texas, have exclusive jurisdiction.
+
+Questions: appsup@oryon9.com
